@@ -85,7 +85,21 @@ function streamFile(res, next, filePath, options) {
   return stream.pipe(res);
 }
 
-exports.uploadFile = async (req, res) => {
+exports.reconcileUpload = async (req, res, next) => {
+  try {
+    if (Object.keys(req.query).length) {
+      throw require("../validators/idempotency.validator").failure(400, "INVALID_RECEIPT_QUERY");
+    }
+    const result = await require("../services/immutable-upload.service").reconcile({
+      tenant: req.params[0], idempotencyKey: req.headers["idempotency-key"], auth: req.auth,
+    });
+    if (result.state === "pending") res.setHeader("Retry-After", "2");
+    return res.status(result.state === "pending" ? 202 : 200).json(result);
+  } catch (error) { next(error); }
+  finally { req.releasePrivateWork?.(); }
+};
+
+exports.uploadFile = async (req, res, next) => {
   try {
     const file = req.file;
 
@@ -106,6 +120,7 @@ exports.uploadFile = async (req, res) => {
       overwriteInput: overwrite,
       metadataInput: req.body?.metadata,
       auth: req.auth,
+      idempotencyKey: req.headers["idempotency-key"],
     });
 
     const url = `/files/document/${tenant}/${saved.publicId}`;
@@ -115,6 +130,7 @@ exports.uploadFile = async (req, res) => {
       visibility: saved.visibility,
       overwrite: saved.overwrite,
       renamedBecauseExists: saved.wasRenamed,
+      ...(saved.idempotentReplay === undefined ? {} : { idempotentReplay: saved.idempotentReplay }),
       file: {
         id: saved.id,
         documentId: saved.publicId,
@@ -129,6 +145,7 @@ exports.uploadFile = async (req, res) => {
       },
     });
   } catch (err) {
+    if (req.privateUpload) return next(err);
     console.error(err);
 
     return res.status(err.status || 500).json({
@@ -136,7 +153,7 @@ exports.uploadFile = async (req, res) => {
       message: err.message || "Upload failed",
       details: err.details || undefined,
     });
-  }
+  } finally { req.releasePrivateWork?.(); }
 };
 
 function serveAuthorizedFile(req, res, next, result) {

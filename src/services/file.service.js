@@ -91,6 +91,15 @@ function buildDiskPath(tenant, relativePath) {
   }
 }
 
+async function removeReceiptStage(file, diskPath) {
+  const { RESERVED_SEGMENT } = require("../validators/idempotency.validator");
+  if (file.relativePath.split("/").includes(RESERVED_SEGMENT)) {
+    // A process can die after metadata commit but before unlinking this hard link.
+    // Purge must remove both names, otherwise the supposedly purged bytes survive.
+    await deleteIfPresent(`${diskPath}.pending`);
+  }
+}
+
 function buildCopyName(fileName, copyNumber) {
   const ext = path.extname(fileName);
   const base = path.basename(fileName, ext);
@@ -413,6 +422,7 @@ async function purgeDeletedFiles({ tenant, limit, olderThanHours, auth }) {
         continue;
       }
 
+      await removeReceiptStage(file, diskPath);
       await deleteIfPresent(diskPath);
 
       const purgedAt = new Date().toISOString();
@@ -496,6 +506,7 @@ async function purgeDeletedFile({ tenant, id, auth }) {
     throw err;
   }
 
+  await removeReceiptStage(existing, diskPath);
   await deleteIfPresent(diskPath);
   const purgedAt = new Date().toISOString();
   const result = await markPurgedById(existing.id, purgedAt);
@@ -602,12 +613,18 @@ async function handleUpload({
   auth,
   overwriteInput,
   metadataInput,
+  idempotencyKey,
 }) {
+  if (idempotencyKey !== undefined) {
+    return require("./immutable-upload.service").uploadImmutable({ tenant, folder, file,
+      visibilityInput, overwriteInput, metadataInput, auth, idempotencyKey });
+  }
   let publication = null;
 
   try {
     const normalizedTenant = normalizeTenant(tenant);
     const normalizedFolder = normalizeStorageFolder(folder, { required: true });
+    require("../validators/idempotency.validator").assertDestination(normalizedFolder);
     const visibility = parseVisibility(visibilityInput);
     const overwrite = parseOverwrite(overwriteInput);
     const documentMetadata = parseDocumentMetadata(metadataInput);

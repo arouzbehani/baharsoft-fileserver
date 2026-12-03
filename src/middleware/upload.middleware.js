@@ -42,4 +42,10 @@ const upload = multer({
   },
 });
 
+const { MAX_PDF_BYTES, MAX_METADATA_BYTES } = require("../validators/idempotency.validator");
+upload.immutable = multer({ storage, limits: {
+  fileSize: MAX_PDF_BYTES + 1, files: 1, fields: 1, parts: 3,
+  fieldNameSize: 32, fieldSize: MAX_METADATA_BYTES,
+} }).single("file");
+
 module.exports = upload;

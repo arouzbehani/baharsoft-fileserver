@@ -5,7 +5,7 @@ const sqlite3 = require("sqlite3").verbose();
 const { DATA_ROOT, DB_PATH } = require("../config/storage");
 
 let dbInstance = null;
-const CURRENT_SCHEMA_VERSION = 1;
+const CURRENT_SCHEMA_VERSION = 2;
 
 function openDb() {
   if (dbInstance) return dbInstance;
@@ -343,6 +343,15 @@ async function initializeDb() {
     );
   }
 
+  if (installedVersion < 2) {
+    await withTransaction(async (migrationDb) => {
+      await require("./upload-receipt-schema").migrate(migrationDb);
+      await run(migrationDb,
+        "INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
+        [2, new Date().toISOString()]);
+    });
+  }
+
   return db;
 }
 
@@ -351,10 +360,17 @@ function getDb() {
 }
 
 async function withTransaction(work) {
-  const db = getDb();
-  await run(db, "BEGIN IMMEDIATE");
-
+  // Dedicated connections prevent unrelated singleton operations from joining
+  // a transaction. SQLite serializes writers across processes as well.
+  const db = await new Promise((resolve, reject) => {
+    const connection = new sqlite3.Database(DB_PATH, (error) =>
+      error ? reject(error) : resolve(connection));
+    connection.configure("busyTimeout", 5000);
+  });
   try {
+    await run(db, "PRAGMA foreign_keys = ON");
+    await run(db, "PRAGMA synchronous = FULL");
+    await run(db, "BEGIN IMMEDIATE");
     const result = await work(db);
     await run(db, "COMMIT");
     return result;
@@ -363,6 +379,9 @@ async function withTransaction(work) {
       await run(db, "ROLLBACK");
     } catch {}
     throw error;
+  } finally {
+    await new Promise((resolve, reject) => db.close((error) =>
+      error ? reject(error) : resolve()));
   }
 }
 

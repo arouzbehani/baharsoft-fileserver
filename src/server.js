@@ -7,6 +7,7 @@ async function start(config) {
     const { initializeDb, pingDb, closeDb } = require("./db/sqlite");
 
     await initializeDb();
+    await require("./services/immutable-upload.service").recoverPendingUploads();
     const app = createApp({
       adminPath: runtimeConfig.adminPath,
       readinessCheck: pingDb,

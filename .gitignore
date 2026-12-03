@@ -1,4 +1,5 @@
 node_modules/
+.local/
 admin-ui/dist/
 admin-ui/*.tsbuildinfo
 admin-ui/vite.config.js

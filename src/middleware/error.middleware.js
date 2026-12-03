@@ -1,6 +1,7 @@
 const multer = require("multer");
 
 function errorMiddleware(err, req, res, next) {
+  req.releasePrivateWork?.();
   const isMulterError = err instanceof multer.MulterError;
   const status = Number.isInteger(err.status)
     ? err.status
@@ -16,19 +17,25 @@ function errorMiddleware(err, req, res, next) {
       level: "error",
       event: "request_failed",
       method: req.method,
-      path: req.originalUrl,
+      path: req.privateUpload ? "/files/[private-upload-or-receipt]" : req.path,
       status,
       code,
-      message: err.message,
+      message: req.privateUpload ? undefined : err.message,
     }),
   );
 
   const body = { error: code };
 
-  if (status < 500 && err.message) {
+  if (!req.privateUpload && status < 500 && err.message) {
     body.message = err.message;
   }
 
+  if (req.privateUpload) {
+    res.setHeader("Cache-Control", "no-store");
+    if (code === "IDEMPOTENCY_PENDING") res.setHeader("Retry-After", "2");
+    if (status === 503) res.setHeader("Retry-After", "5");
+  }
+  if (res.headersSent) return next(err);
   return res.status(status).json(body);
 }
 

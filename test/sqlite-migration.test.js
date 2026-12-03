@@ -68,7 +68,7 @@ function createLegacyDatabase() {
   });
 }
 
-test("existing SQLite databases gain document IDs and tag storage", async () => {
+test("existing SQLite databases gain document IDs and tag storage", async (t) => {
   await createLegacyDatabase();
   await initializeDb();
   const db = getDb();
@@ -131,10 +131,33 @@ test("existing SQLite databases gain document IDs and tag storage", async () => 
     db,
     "SELECT version FROM schema_migrations ORDER BY version",
   );
-  assert.deepEqual(schemaVersions, [{ version: 1 }]);
+  assert.deepEqual(schemaVersions, [{ version: 1 }, { version: 2 }]);
+
+  await t.test("a schema-1 snapshot upgrades without changing files, tags or client identity", async () => {
+    const { provisionClient } = require("../src/services/service-client.service");
+    await provisionClient({ clientId: "migration-client", tenants: ["legacy-tenant"], permissions: ["read", "upload"] });
+    const clientBefore = await get(db, "SELECT * FROM service_clients WHERE client_id = 'migration-client'");
+    const fileBefore = await get(db, "SELECT * FROM files WHERE id = 1");
+    // Remove only schema-2 additions to recreate the precise schema-1 baseline.
+    const triggers = await all(db, "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'receipt_%'");
+    for (const trigger of triggers) {
+      assert.match(trigger.name, /^receipt_[a-z_]+$/);
+      await run(db, `DROP TRIGGER ${trigger.name}`);
+    }
+    await run(db, "DROP TABLE upload_receipts");
+    await run(db, "DELETE FROM schema_migrations WHERE version = 2");
+    await closeDb();
+    await initializeDb();
+    assert.deepEqual(await get(getDb(), "SELECT * FROM files WHERE id = 1"), fileBefore);
+    assert.deepEqual(await get(getDb(), "SELECT * FROM service_clients WHERE client_id = 'migration-client'"), clientBefore);
+    assert.deepEqual(await all(getDb(), "SELECT * FROM file_tags"), [{ file_id: 1, tag_key: "documentType", tag_value: "passport" }]);
+    assert.deepEqual(await all(getDb(), "SELECT * FROM upload_receipts"), []);
+    assert.deepEqual(await all(getDb(), "PRAGMA foreign_key_check"), []);
+    await initializeDb(); // Repeated startup does not reapply the migration.
+  });
 
   await run(
-    db,
+    getDb(),
     "INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
     [999, new Date().toISOString()],
   );

@@ -249,5 +249,6 @@ async function validateUploadedFile(file) {
 }
 
 module.exports = {
-  validateUploadedFile
+  validateUploadedFile,
+  computeSha256
 };
