@@ -1,0 +1,10 @@
+# Local Business API integration only. Use a separate --project-name and env file.
+services:
+  fileserver:
+    image: baharsoft-fileserver:idempotent-test
+    pull_policy: never
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        VERSION: 1.1.0-dev

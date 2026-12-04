@@ -41,13 +41,18 @@
   "engines": {
     "node": ">=22"
   },
+  "overrides": {
+    "glob": "14.0.6",
+    "minimatch": "11.0.10",
+    "tar": "8.1.2"
+  },
   "dependencies": {
     "dotenv": "^17.3.1",
     "express": "^5.2.1",
     "file-type": "^22.0.0",
     "jose": "^6.2.4",
     "mime-types": "^3.0.2",
-    "multer": "^2.1.1",
+    "multer": "^2.5.0",
     "sqlite3": "^6.0.1"
   }
 }

@@ -18,6 +18,15 @@ Copy `.env.example` to `.env` only for local runtime testing. Never commit that
 file, uploaded documents, SQLite databases, secrets, tokens, logs, or data from
 a real customer or project.
 
+## SQLite installation dependencies
+
+The security overrides in `package.json` pin patched `glob`, `minimatch`,
+and `tar` releases because the upstream installation dependency ranges still
+select vulnerable majors. These overrides require Node.js 22, matching the
+application minimum. Keep the audit gate enabled. When updating them, verify a
+clean Linux container build and the full test suite; remove the overrides once
+upstream dependency ranges select secure versions without them.
+
 ## Pull requests
 
 - Keep a pull request focused on one change.

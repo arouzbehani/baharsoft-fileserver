@@ -201,6 +201,12 @@ paths. Invalid or incomplete uploads are removed from quarantine.
 
 ## Document metadata and tags
 
+Opt-in immutable private PDF uploads support `Idempotency-Key`, durable receipts
+and recovery after an uncertain response. See the
+[upload contract](docs/idempotent-uploads.md),
+[Docker Desktop tests](docs/local-idempotency-test.md) and
+[schema-2 upgrade runbook](docs/upgrade-schema-2.md) before using this feature.
+
 Uploads may include an optional multipart field named `metadata`. Its value is
 a JSON object; the file itself remains in the `file` field.
 

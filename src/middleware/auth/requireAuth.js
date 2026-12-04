@@ -13,6 +13,12 @@ async function requireAuth(req, res, next) {
 
     return next();
   } catch (err) {
+    if (/^SQLITE_/.test(err.code || "") || ["EIO", "EACCES", "ENOSPC"].includes(err.code)) {
+      const error = new Error("Authentication persistence unavailable");
+      error.status = 503;
+      error.code = "AUTH_STORAGE_UNAVAILABLE";
+      return next(error);
+    }
     return res.status(401).json({ error: "INVALID_TOKEN" });
   }
 }

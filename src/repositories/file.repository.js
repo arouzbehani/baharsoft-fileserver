@@ -579,6 +579,7 @@ async function restoreByTenantAndIdentifier(tenant, identifier) {
   );
 }
 module.exports = {
+  replaceTags,
   getByTenantAndRelativePath,
   getAnyByTenantAndRelativePath,
   getActiveByTenantAndIdentifier,
