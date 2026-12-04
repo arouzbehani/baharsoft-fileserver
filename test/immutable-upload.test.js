@@ -67,8 +67,10 @@ async function direct(key, options = {}, hooks) {
   return uploadImmutable({ tenant: "quotes", folder: "documents", idempotencyKey: key, auth,
     file: { path: source, originalname: options.filename || "quote.pdf", mimetype: "application/pdf" }, ...options }, hooks);
 }
-async function receipt(key) {
-  return get(getDb(), "SELECT * FROM upload_receipts WHERE key_hash = ? AND tenant = 'quotes'", [parseKey(key)]);
+async function receipt(key, clientId = auth.clientId, tenant = "quotes") {
+  return get(getDb(), `SELECT r.* FROM upload_receipts r
+    JOIN service_clients c ON c.id = r.service_client_id
+    WHERE c.client_id = ? AND r.tenant = ? AND r.key_hash = ?`, [clientId, tenant, parseKey(key)]);
 }
 
 test("first upload, replay, canonical tags and lost response resolve to one private document", async () => {
@@ -139,15 +141,27 @@ test("concurrent identical requests converge; conflicting processes cannot publi
 });
 
 test("client and tenant isolation, missing tokens and insufficient permissions", async () => {
+  const original = await receipt("quote:first");
   const secondClient = await provisionClient({ clientId: "second-api", tenants: ["quotes"], permissions: ["upload", "read"] });
   const secondToken = await tokenFor(secondClient);
   assert.equal((await lookup("quote:first", secondToken)).status, 404);
   const independent = await upload("quote:first", { token: secondToken });
   assert.equal(independent.status, 200);
-  assert.notEqual((await independent.json()).file.documentId, (await receipt("quote:first")).document_id);
+  const independentId = (await independent.json()).file.documentId;
+  assert.notEqual(independentId, original.document_id);
+  assert.equal((await receipt("quote:first")).document_id, original.document_id);
+  const secondReceipt = await receipt("quote:first", "second-api");
+  assert.equal(secondReceipt.document_id, independentId);
+  assert.notEqual(secondReceipt.service_client_id, original.service_client_id);
+  assert.equal((await (await lookup("quote:first", token)).json()).file.documentId, original.document_id);
+  assert.equal((await (await lookup("quote:first", secondToken)).json()).file.documentId, independentId);
   assert.equal((await lookup("quote:first", token, "quotes-other")).status, 404);
   const otherTenant = await upload("quote:first", { tenant: "quotes-other" });
   assert.equal(otherTenant.status, 200);
+  const otherTenantId = (await otherTenant.json()).file.documentId;
+  assert.notEqual(otherTenantId, original.document_id);
+  assert.notEqual(otherTenantId, independentId);
+  assert.equal((await receipt("quote:first", auth.clientId, "quotes-other")).document_id, otherTenantId);
   assert.equal((await lookup("quote:first", token, "forbidden")).status, 403);
   assert.equal((await fetch(`${baseUrl}/files/uploads/quotes/by-key`, { headers: { "Idempotency-Key": "quote:first" } })).status, 401);
   assert.equal((await lookup("quote:first", "forged.token.value")).status, 401);
